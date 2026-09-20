@@ -94,7 +94,7 @@
            &trans               &trans  &trans  &trans  &trans          &trans  &trans  &trans  &trans  &kp DEL
             >;
 
-            sensor-bindings = <&scroll_encoder>, <&rsr_trans>;
+            sensor-bindings = <&rsr_vol &rsr_trans>;
         };
 
         NAVI {
