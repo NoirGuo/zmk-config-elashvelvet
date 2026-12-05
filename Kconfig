@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+
+config VELVET_BATTERY_SCREEN
+	bool "Velvet dual-battery status screen (right/left on central)"
+	default y
+	depends on ZMK_DISPLAY_STATUS_SCREEN_CUSTOM
+	depends on ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING
+	help
+	  Replaces the built-in ZMK status screen on the right (central) half
+	  with a custom screen that shows both the right hand (local) and the
+	  left hand (peripheral) battery level at the same time, while keeping
+	  the output (USB/BLE) and active-layer widgets.
