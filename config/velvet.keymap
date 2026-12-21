@@ -86,7 +86,7 @@
             >;
 
             label = "BASE";
-            sensor-bindings = <&scroll_encoder>, <&rsr_trans>;
+            sensor-bindings = <&scroll_encoder &rsr_trans>;
         };
 
         layer_1 {
