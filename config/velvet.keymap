@@ -35,7 +35,7 @@
         #sensor-binding-cells = <0>;
         bindings = <&msc SCRL_UP>, <&msc SCRL_DOWN>;
 
-        tap-ms = <100>;
+        tap-ms = <64>;
     };
 
     behaviors {

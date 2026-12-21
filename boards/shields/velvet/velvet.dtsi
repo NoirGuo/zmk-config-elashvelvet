@@ -36,13 +36,13 @@
 		compatible = "alps,ec11";
 		label = "LEFT_ENCODER";
 		resolution = <4>;
-        steps = <40>;
+        steps = <12>;
 		status = "disabled";
 	};
 
     sensors {
 		compatible = "zmk,keymap-sensors";
-        triggers-per-rotation = <20>;
+        triggers-per-rotation = <6>;
 		sensors = <&left_encoder>;
 	};
 
