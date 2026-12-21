@@ -30,6 +30,13 @@
 };
 
 / {
+    scroll_encoder: scroll_encoder {
+        compatible = "zmk,behavior-sensor-rotate";
+        #sensor-binding-cells = <0>;
+        bindings = <&msc SCRL_UP>, <&msc SCRL_DOWN>;
+
+        tap-ms = <64>;
+    };
 
     behaviors {
         td0: td0 {
@@ -56,23 +63,6 @@
             cw-binding = <&kp C_VOL_UP>;
             ccw-binding = <&kp C_VOL_DN>;
         };
-
-        scroll_encoder: scroll_encoder {
-            compatible = "zmk,behavior-sensor-rotate";
-            #sensor-binding-cells = <0>;
-            tap-ms = <64>;
-            cw-binding = <&msc SCRL_UP>;
-            ccw-binding = <&msc SCRL_DOWN>;
-        };
-    };
-
-    combos {
-        compatible = "zmk,combos";
-
-        flash {
-            bindings = <&bootloader>;
-            key-positions = <0 11>;
-        };
     };
 
     keymap {
@@ -87,7 +77,7 @@
             >;
 
             label = "BASE";
-            sensor-bindings = <&scroll_encoder &rsr_trans>;
+            sensor-bindings = <&rsr_vol &rsr_trans>;
         };
 
         layer_1 {
