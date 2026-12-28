@@ -52,7 +52,8 @@ jobs:
           python3 velvet/dual/tests/test_integration.py dependencies/zmk/app
           python3 velvet/dual/patch_zmk.py dependencies/zmk/app
           if [ "${{ matrix.mode }}" = "host" ]; then
-            sed -n '/split_central_eir_found(/,/static bool split_central_eir_parse/p' dependencies/zmk/app/src/split/bluetooth/central.c | head -n 120
+            python3 scripts/test_stale_split_addresses.py
+            python3 scripts/patch_stale_split_addresses.py dependencies/zmk/app --velvet-host
           fi
           python3 velvet/dual/prepare_build.py ${{ matrix.mode }}
       - if: matrix.mode == 'host' && inputs.host_trace

@@ -1,6 +1,6 @@
 """Reclaim failed, unbonded split candidates only when the address table is full."""
 from pathlib import Path
-import sys
+import argparse
 
 BLE_HELPER = r"""
 /* VELVET_STALE_SPLIT_ADDRESS: never unpair, and never evict a bonded peer. */
@@ -58,15 +58,60 @@ def install(path, anchor, addition, marker, before=False):
     path.write_text(text.replace(anchor, replacement, 1))
 
 
-def patch(app):
+HOST_RETRY = r"""
+    /* VELVET_HOST_RECLAIM: directed advertisements have no discovery UUID.
+     * Limit automatic replacement to one per boot to avoid flash churn if
+     * multiple unpaired halves are in range and pairing keeps failing. */
+    static bool reclaimed;
+    if (matched_uuid && slot_idx == -ENOMEM && !reclaimed &&
+        peripherals[0].state == PERIPHERAL_SLOT_STATE_OPEN && !peripherals[0].conn) {
+        extern int velvet_reclaim_unbonded_split_address(unsigned index);
+        if (velvet_reclaim_unbonded_split_address(0) > 0) {
+            reclaimed = true;
+            slot_idx = reserve_peripheral_slot(addr);
+        }
+    }
+"""
+
+
+def patch_host(central):
+    text = central.read_text()
+    if "VELVET_HOST_RECLAIM" in text:
+        return
+    if "VELVET_HOST_DISCOVERY" not in text or "VELVET_RECLAIM_OPEN_SLOT" in text:
+        raise ValueError("Apply to the Velvet host after patch_zmk.py only")
+    # Distinguish the UUID parser from the direct-advertising fast path.
+    for old, new in (
+        ("split_central_eir_found(const bt_addr_le_t *addr) {",
+         "split_central_eir_found(const bt_addr_le_t *addr, bool matched_uuid) {"),
+        ("return split_central_eir_found(addr);", "return split_central_eir_found(addr, true);"),
+        ("        split_central_eir_found(addr);", "        split_central_eir_found(addr, false);"),
+    ):
+        if text.count(old) != 1:
+            raise ValueError(f"Expected one Velvet discovery anchor: {old!r}")
+        text = text.replace(old, new)
+    central.write_text(text)
+    install(central, "    int slot_idx = reserve_peripheral_slot(addr);",
+            HOST_RETRY, "VELVET_HOST_RECLAIM")
+
+
+def patch(app, velvet_host=False):
     app = Path(app)
     install(app / "src/ble.c",
             "int zmk_ble_put_peripheral_addr(const bt_addr_le_t *addr) {",
             BLE_HELPER, "VELVET_STALE_SPLIT_ADDRESS", before=True)
-    install(app / "src/split/bluetooth/central.c",
+    central = app / "src/split/bluetooth/central.c"
+    if velvet_host:
+        patch_host(central)
+        return
+    install(central,
             "    int i = zmk_ble_put_peripheral_addr(addr);",
             CENTRAL_RETRY, "VELVET_RECLAIM_OPEN_SLOT")
 
 
 if __name__ == "__main__":
-    patch(sys.argv[1])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("app")
+    parser.add_argument("--velvet-host", action="store_true")
+    args = parser.parse_args()
+    patch(args.app, args.velvet_host)

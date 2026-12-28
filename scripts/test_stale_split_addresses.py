@@ -71,7 +71,9 @@ static void reset(void) {
         peripheral_addrs[i] = (bt_addr_le_t){.type = 1, .bytes = {i + 1}};
     deleted = delete_error = selected = 0;
 }
+static void test_host(void);
 int main(void) {
+    test_host();
     const bt_addr_le_t newcomer = {.type = 1, .bytes = {99}};
     reset(); bonded[0] = true; bonded[1] = true; selected = 2;
     assert(try_reserve(&newcomer) == 2 && deleted == 1);
@@ -93,12 +95,41 @@ int main(void) {
 }
 """
 
+HOST_TESTS = r"""
+static int reserve_peripheral_slot(const bt_addr_le_t *addr) {
+    return zmk_ble_put_peripheral_addr(addr);
+}
+static int host_found(const bt_addr_le_t *addr, bool matched_uuid) {
+    int slot_idx = reserve_peripheral_slot(addr);
+""" + module.HOST_RETRY + r"""
+    return slot_idx;
+}
+static void test_host(void) {
+    const bt_addr_le_t fresh = {.type = 1, .bytes = {42}};
+    reset();
+    assert(host_found(&fresh, false) == -ENOMEM && !deleted);
+    bonded[0] = true;
+    assert(host_found(&fresh, true) == -ENOMEM && !deleted);
+    bonded[0] = false; peripherals[0].state = 1;
+    assert(host_found(&fresh, true) == -ENOMEM && !deleted);
+    peripherals[0].state = 0; peripherals[0].conn = (void *)1;
+    assert(host_found(&fresh, true) == -ENOMEM && !deleted);
+    peripherals[0].conn = NULL; delete_error = -EIO;
+    assert(host_found(&fresh, true) == -ENOMEM && peripheral_addrs[0].bytes[0] == 1);
+    delete_error = 0; deleted = 0;
+    assert(host_found(&fresh, true) == 0 && deleted == 1);
+    assert(host_found(&fresh, true) == 0 && deleted == 1);
+    reset();
+    assert(host_found(&fresh, true) == -ENOMEM && !deleted);
+}
+"""
+
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
     source = PREFIX + module.BLE_HELPER + """
 static int try_reserve(const bt_addr_le_t *addr) {
     int i = zmk_ble_put_peripheral_addr(addr);
-""" + module.CENTRAL_RETRY + "\n    return i;\n}\n" + TESTS
+""" + module.CENTRAL_RETRY + "\n    return i;\n}\n" + TESTS + HOST_TESTS
     (path / "test.c").write_text(source)
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     str(path / "test.c"), "-o", str(path / "test")], check=True)
