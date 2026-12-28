@@ -5,7 +5,6 @@
  */
 
 #include "velvet.dtsi"
-#include <behaviors/battery_history_request.dtsi>
 
 &kscan0 {
     compatible = "zmk,kscan-gpio-matrix";
@@ -27,8 +26,11 @@
         ;
 };
 
-&left_encoder {
-    status = "okay";
-    a-gpios = <&gpio0 11 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
-	b-gpios = <&gpio1 0 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+
+/* Match official nice_view serial VCOM servicing for selectable screens. */
+&nice_view_spi {
+    ls0xx@0 {
+        serial-vcom-inversion;
+        serial-vcom-interval = <33>;
+    };
 };

@@ -1,10 +1,186 @@
-name: Build ZMK firmware
+name: Build ESB dual images and shared Nano
 on:
   workflow_dispatch:
-  push:
-    paths-ignore:
-      - "keymap-drawer/**"
-
+    inputs:
+      target:
+        description: Firmware family
+        type: choice
+        options: [all, pad, velvet, nano]
+        default: pad
+permissions:
+  contents: read
+  actions: read
 jobs:
-  build:
-    uses: zmkfirmware/zmk/.github/workflows/build-user-config.yml@v0.3.0
+  pad:
+    if: inputs.target == 'pad' || inputs.target == 'all'
+    runs-on: ubuntu-latest
+    container: zmkfirmware/zmk-build-arm:stable
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standalone, dongle]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Host policy and packaging checks
+        run: |
+          sh src/keymap_sync/tests/run.sh
+          cc -std=c11 -Wall -Wextra -Werror pad/dual/tests/test_policy.c -o /tmp/pad-policy
+          /tmp/pad-policy
+          python3 pad/dual/tests/test_package.py
+          python3 pad/dual/tests/test_history.py
+          python3 pad/dual/tests/test_integration.py
+      - if: matrix.mode == 'dongle'
+        run: python3 esb/prepare.py manifest pad
+      - run: west init -l pad/config && cd pad && west update --narrow && west zephyr-export
+      - name: Verify and install Pad-only hooks
+        run: |
+          python3 pad/dual/tests/test_integration.py pad/zmk/app
+          python3 scripts/patch_behavior_names.py pad
+          if [ "${{ matrix.mode }}" = standalone ]; then
+            # The dongle image has its own CDC fix and no USB HID to restore.
+            python3 velvet/dual/tests/test_host_freeze.py pad/zmk/app pad/zephyr pad/zmk-feature-watchdog
+            python3 scripts/patch_nano_wake.py pad/zmk/app
+          fi
+          python3 pad/dual/patch_zmk.py pad/zmk/app
+      - if: matrix.mode == 'dongle'
+        run: python3 esb/prepare.py install pad
+      - name: Build image in its linked slot
+        run: |
+          cd pad
+          west build -s zmk/app -d build/${{ matrix.mode }} -b nice_nano//zmk -S studio-rpc-usb-uart -- -DZMK_CONFIG="$GITHUB_WORKSPACE/pad/config" -DSHIELD=pad52840 -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE/pad/diagnostics;$GITHUB_WORKSPACE/pad/dual" -DEXTRA_CONF_FILE="$GITHUB_WORKSPACE/pad/dual/${{ matrix.mode }}.conf" -DEXTRA_DTC_OVERLAY_FILE="$GITHUB_WORKSPACE/pad/dual/${{ matrix.mode }}.overlay"
+      - name: Collect internal image and build evidence
+        run: |
+          if [ "${{ matrix.mode }}" = standalone ]; then
+            for required in CONFIG_ZMK_LOW_PRIORITY_THREAD_STACK_SIZE=6000 CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=4096 CONFIG_HW_STACK_PROTECTION=y CONFIG_MPU_STACK_GUARD=y CONFIG_ZMK_DEVTOOL_STACK_USAGE=y; do
+              grep -qx "$required" pad/build/standalone/zephyr/.config
+            done
+            grep -qx '# CONFIG_ZMK_WATCHDOG is not set' pad/build/standalone/zephyr/.config
+            for feature in POINTING RUNTIME_TAPDANCE_STUDIO_RPC RUNTIME_MACRO_STUDIO_RPC RUNTIME_COMBO_STUDIO_RPC FAST_KEYMAP_STUDIO_RPC; do
+              grep -qx "CONFIG_ZMK_${feature}=y" pad/build/standalone/zephyr/.config
+            done
+          fi
+          if [ "${{ matrix.mode }}" = dongle ]; then
+            python3 esb/prepare.py verify pad pad/build/dongle/zephyr/.config
+            grep -qx 'CONFIG_SETTINGS_NVS=y' pad/build/dongle/zephyr/.config
+            grep -qx 'CONFIG_HWINFO=y' pad/build/dongle/zephyr/.config
+            grep -q 'pad_read_history' pad/build/dongle/zephyr/zmk.map
+          fi
+          grep -q ks_page_store pad/build/${{ matrix.mode }}/zephyr/zmk.map
+          mkdir -p internal
+          cp pad/build/${{ matrix.mode }}/zephyr/zmk.uf2 internal/image.uf2
+          cp pad/build/${{ matrix.mode }}/zephyr/.config internal/config.txt
+          cp pad/build/${{ matrix.mode }}/zephyr/zephyr.dts internal/zephyr.dts
+          cp pad/build/${{ matrix.mode }}/zephyr/zmk.map internal/zmk.map
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-pad-slot-${{ matrix.mode }}-DO-NOT-FLASH
+          path: internal/
+          if-no-files-found: error
+  selector:
+    if: inputs.target == 'pad' || inputs.target == 'all'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: '12.3.Rel1'
+      - name: Build selector at Rasi entry 0x27000
+        run: |
+          mkdir -p internal
+          arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -fno-builtin -fno-stack-protector -ffunction-sections -fdata-sections -nostdlib -Wall -Wextra -Werror -Wl,--gc-sections -Wl,-Map,internal/selector.map -T pad/dual/selector.ld pad/dual/selector.c -o internal/selector.elf
+          arm-none-eabi-objcopy -O binary internal/selector.elf internal/selector.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-pad-selector-DO-NOT-FLASH
+          path: internal/
+  package:
+    if: inputs.target == 'pad' || inputs.target == 'all'
+    needs: [pad, selector]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: internal-pad-*
+          path: internal
+      - uses: actions/download-artifact@v4
+        with:
+          name: pad52840-standalone
+          run-id: 44223413394
+          github-token: ${{ github.token }}
+          path: rollback
+      - name: Package dual images and keep proven single-image rollback
+        run: |
+          mkdir -p firmware
+          python3 pad/dual/package.py internal/internal-pad-selector-DO-NOT-FLASH/selector.bin internal/internal-pad-slot-standalone-DO-NOT-FLASH/image.uf2 internal/internal-pad-slot-dongle-DO-NOT-FLASH/image.uf2 firmware/pad52840_dual.uf2
+          cp rollback/pad52840_standalone.uf2 firmware/pad52840_standalone_recovery.uf2
+          cp esb/README.md firmware/ESB.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pad52840-dual-firmware
+          path: firmware/
+          if-no-files-found: error
+  nano:
+    if: inputs.target != 'velvet'
+    runs-on: ubuntu-latest
+    container: zmkfirmware/zmk-build-arm:stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: python3 pad/dual/tests/test_integration.py
+      - run: |
+          python3 esb/prepare.py manifest nano
+      - run: west init -l config && west update --narrow && west zephyr-export
+      - name: Preserve established Nano fixes
+        run: |
+          python3 scripts/patch_behavior_names.py dependencies
+          python3 scripts/patch_nano_settings_ram.py dependencies/zmk-feature-custom-settings
+          python3 scripts/patch_studio_binding_actions.py dependencies/zmk/app/src/keymap.c
+          python3 scripts/patch_nano_scanner_advertising.py dependencies/prospector-zmk-module/src/status_advertisement.c
+          python3 scripts/patch_dongle_status_fields.py dependencies/prospector-zmk-module/src/status_advertisement.c
+          python3 pad/dual/prepare_nano_build.py
+          python3 esb/prepare.py install nano
+          sh esb/tests/run.sh dependencies/zmk/app dependencies/zmk-feature-split-esb
+          python3 scripts/patch_nano_wake.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
+          python3 scripts/test_nano_wake.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
+      - name: Build only shared Nano receiver
+        run: west zmk-build -d ./build -q
+      - name: Verify receiver capacity and collect
+        run: |
+          grep -q ks_nano build/velvet_nano_dongle/zephyr/zmk.map
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          cfg=Path('build/velvet_nano_dongle/zephyr/.config').read_text()
+          # SDC uses Nordic's crypto provider.
+          assert 'CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=-1\n' in cfg
+          link=Path('build/velvet_nano_dongle/zephyr/zmk.map').read_text()
+          def sym(name):
+              return int(re.search(r'^\s*(0x[0-9a-fA-F]+)\s+'+name+r'\s+=',link,re.M)[1],16)
+          arena=sym('__kernel_ram_end')-sym('_end')
+          print('Nano libc arena before alignment:',arena)
+          assert arena >= 1024, arena
+          assert 'CONFIG_ZMK_WATCHDOG_FREEZE_DETECT=y' in cfg
+          assert 'CONFIG_UART_INTERRUPT_DRIVEN=y' in cfg
+          for required in ['CONFIG_BT_MAX_CONN=1','CONFIG_BT_MAX_PAIRED=5','CONFIG_BT_CONN_TX_MAX=32','CONFIG_BT_L2CAP_TX_BUF_COUNT=6','CONFIG_ZMK_POINTING=y','CONFIG_ZMK_RUNTIME_TAPDANCE_STUDIO_RPC=y']:
+              assert required+'\n' in cfg,required
+          PY
+          mkdir -p firmware
+          python3 esb/prepare.py verify nano build/velvet_nano_dongle/zephyr/.config
+          cp esb/README.md firmware/ESB.md
+          cp build/velvet_nano_dongle/zephyr/zmk.uf2 firmware/velvet_nano_dongle.uf2
+          cp build/velvet_nano_dongle/zephyr/.config firmware/nano_config.txt
+          cp build/velvet_nano_dongle/zephyr/zmk.map firmware/nano_memory.map
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pad-dual-shared-nano
+          path: firmware/
+          if-no-files-found: error
+  velvet:
+    if: inputs.target == 'velvet' || inputs.target == 'all'
+    uses: ./.github/workflows/velvet-dual.yml

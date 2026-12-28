@@ -1,0 +1,7 @@
+#include "common.overlay"
+&code_partition {
+    reg = <0x27000 (0x8b000 - 0x27000)>;
+};
+&storage_partition {
+    reg = <0xec000 0x8000>;
+};

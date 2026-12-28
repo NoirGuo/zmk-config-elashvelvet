@@ -1,39 +1,26 @@
 # Copyright (c) 2020 The ZMK Contributors
 # SPDX-License-Identifier: MIT
 
-if SHIELD_VELVET_RIGHT
-
+if SHIELD_VELVET_RIGHT && !SHIELD_VELVET_SPLIT_PERIPHERAL
 config ZMK_KEYBOARD_NAME
     default "Velvet"
-
-config ZMK_SPLIT_BLE_ROLE_CENTRAL
+config ZMK_SPLIT_ROLE_CENTRAL
     default y
-
 endif
 
-if SHIELD_VELVET_LEFT || SHIELD_VELVET_RIGHT
-
+if SHIELD_VELVET_NANO_DONGLE || SHIELD_VELVET_SPLIT_PERIPHERAL
+config ZMK_KEYBOARD_NAME
+    default "Velvet46"
 config ZMK_SPLIT
     default y
-
 endif
 
-if SHIELD_VELVET_LEFT || SHIELD_VELVET_RIGHT
-
-config BOARD_ENABLE_DCDC
-    select SOC_DCDC_NRF52X
-
-config BOARD_ENABLE_DCDC_HV
-    select SOC_DCDC_NRF52X_HV
-
+if SHIELD_VELVET_LEFT || SHIELD_VELVET_RIGHT || SHIELD_VELVET_NANO_DONGLE
 endif
 
 if ZMK_BACKLIGHT
-
 config PWM
     default y
-
 config LED_PWM
     default y
-
 endif # ZMK_BACKLIGHT

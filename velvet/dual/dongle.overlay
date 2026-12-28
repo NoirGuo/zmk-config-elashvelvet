@@ -1,0 +1,5 @@
+#include "common.overlay"
+&code_partition {
+    reg = <VELVET_SLOT_A_START (VELVET_SLOT_A_LIMIT - VELVET_SLOT_A_START)>;
+};
+&storage_partition { reg = <VELVET_SLOT_A_NVS 0x8000>; };

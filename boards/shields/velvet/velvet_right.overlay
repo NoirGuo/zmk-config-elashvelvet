@@ -4,11 +4,6 @@
  * SPDX-License-Identifier: MIT
  */
 #include "velvet.dtsi"
-#include "trackball.dtsi"
-#include <input/processors.dtsi>
-#include <input/processors/runtime-input-processor.dtsi>
-#include <behaviors/battery_history_request.dtsi>
-#include <dt-bindings/zmk/input_transform.h>
 
 &default_transform {
 	col-offset = <7>;
@@ -33,18 +28,15 @@
         ;
 };
 
-/ {
-    trackball_listener {
-        status = "okay";
-        compatible = "zmk,input-listener";
-        device = <&trackball>;
-        input-processors = <&mouse_runtime_input_processor>;
 
-        scroller {
-            layers = <5>;
-            input-processors =
-                <&zip_xy_to_scroll_mapper &scroll_runtime_input_processor>,
-                <&zip_scroll_transform INPUT_TRANSFORM_Y_INVERT>;
-        };
+/* nice_view_custom predates the Zephyr 4.1 VCOM binding. Keep the memory
+ * LCD polarity changing even when the cat/status pixels do not change.
+ * Same serial VCOM cadence as the official nice_view shield.
+ */
+&nice_view_spi {
+    /* Merge by child path before nice_view_custom assigns the nice_view label. */
+    ls0xx@0 {
+        serial-vcom-inversion;
+        serial-vcom-interval = <33>;
     };
 };

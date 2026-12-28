@@ -1,0 +1,13 @@
+#include "common.overlay"
+&code_partition { reg = <0x28000 0x68000>; };
+&storage_partition { reg = <0xec000 0x8000>; };
+
+#include <behaviors/runtime_macro.dtsi>
+#include <behaviors/runtime_tapdance.dtsi>
+
+/* Keep mouse behaviors in the Studio catalog even with no default binding. */
+/ {
+    studio_mouse_behaviors {
+        behaviors = <&mkp &mmv &msc>;
+    };
+};

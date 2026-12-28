@@ -1,0 +1,11 @@
+#include "common.overlay"
+&code_partition {
+    reg = <VELVET_SLOT_B_START (VELVET_SLOT_B_LIMIT - VELVET_SLOT_B_START)>;
+};
+&storage_partition {
+    reg = <VELVET_SLOT_B_NVS (VELVET_MODE_JOURNAL - VELVET_SLOT_B_NVS)>;
+};
+/* Inherit the native 61-position transform and right column offset. */
+#include <behaviors/runtime_macro.dtsi>
+#include <behaviors/runtime_tapdance.dtsi>
+/ { studio_mouse_behaviors { behaviors = <&mkp &mmv &msc>; }; };

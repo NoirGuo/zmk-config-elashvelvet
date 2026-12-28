@@ -1,0 +1,42 @@
+config VELVET_NANO_REPLUG_BOOTLOADER
+    bool "Enter Nano dongle bootloader after two short USB unplug/replug cycles"
+    depends on SHIELD_VELVET_NANO_DONGLE && SETTINGS && ZMK_USB && RETENTION_BOOT_MODE
+    default y
+
+config VELVET_STUDIO_BINDING_ACTIONS
+    bool "Run Nano administrative actions selected in Studio"
+    depends on SHIELD_VELVET_NANO_DONGLE && ZMK_STUDIO && ZMK_BLE && SETTINGS && RETENTION_BOOT_MODE
+    default y
+
+config VELVET_CAT_DISPLAY
+    bool "Pixel kitten status screen on the right dongle peripheral"
+    depends on SHIELD_VELVET_RIGHT && SHIELD_VELVET_SPLIT_PERIPHERAL && ZMK_DISPLAY && ZMK_SPLIT_RELAY_EVENT
+    select LV_USE_IMAGE
+    default n
+
+config VELVET_DASHBOARD_DISPLAY
+    bool "Paired cat and Codex/system screen theme sets"
+    depends on (SHIELD_VELVET_SPLIT_PERIPHERAL || (VELVET_DUAL_RIGHT && VELVET_DUAL_SLOT = 1)) && ZMK_DISPLAY && ZMK_SPLIT_RELAY_EVENT
+    select LV_USE_IMAGE
+    default n
+
+config VELVET_DUAL_RIGHT
+    bool "Velvet right dual images, ported from Pad"
+    depends on SHIELD_VELVET_RIGHT
+    default n
+
+config VELVET_DUAL_SLOT
+    int "Velvet right image (0 Nano peripheral, 1 independent host)"
+    range 0 1
+    default 0
+    depends on VELVET_DUAL_RIGHT
+
+config VELVET_DUAL_LEFT
+    bool "Velvet left automatically selects Nano or right-hand host"
+    depends on SHIELD_VELVET_LEFT
+    default n
+
+config VELVET_HOST_TRACE
+    bool "Stage standalone BLE, beacon and ESB for connection diagnosis"
+    depends on VELVET_DUAL_RIGHT && VELVET_DUAL_SLOT = 1 && ZMK_SPLIT_ESB
+    default n

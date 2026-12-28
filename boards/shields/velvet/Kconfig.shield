@@ -6,3 +6,15 @@ config SHIELD_VELVET_LEFT
 
 config SHIELD_VELVET_RIGHT
     def_bool $(shields_list_contains,velvet_right)
+
+config SHIELD_VELVET_NANO_DONGLE
+    def_bool $(shields_list_contains,velvet_nano_dongle)
+
+config SHIELD_VELVET_SPLIT_PERIPHERAL
+    def_bool $(shields_list_contains,velvet_split_peripheral)
+
+config ZMK_SPLIT_ROLE_CENTRAL
+    default y if SHIELD_VELVET_NANO_DONGLE
+
+config ZMK_BACKLIGHT
+    default y if SHIELD_VELVET_LEFT || (SHIELD_VELVET_RIGHT && !SHIELD_VELVET_SPLIT_PERIPHERAL)

@@ -1,0 +1,159 @@
+name: Build Velvet dual images from Pad implementation
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      left_idle_only:
+        description: "Diagnostic: left only, retain idle and skip automatic SYSTEMOFF"
+        type: boolean
+        default: false
+      wake_test:
+        description: "Velvet only: test deep sleep after 90 seconds on battery"
+        type: boolean
+        default: false
+      host_trace:
+        description: "Right host only: BLE at startup, beacon at 30s, ESB at 50s"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  keyboard:
+    runs-on: ubuntu-latest
+    container: zmkfirmware/zmk-build-arm:stable
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ fromJSON(inputs.left_idle_only && '["left"]' || '["left","left_ble","dongle","host"]') }}
+    steps:
+      - if: inputs.left_idle_only && (inputs.wake_test || inputs.host_trace)
+        run: exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Test Velvet policy and Pad compatibility
+        run: |
+          sh src/keymap_sync/tests/run.sh
+          cc -std=c11 -Wall -Wextra -Werror velvet/dual/tests/test_policy.c -o /tmp/velvet-policy
+          /tmp/velvet-policy
+          python3 velvet/dual/tests/test_package.py
+          python3 velvet/dual/tests/test_integration.py
+          cc -std=c11 -Wall -Wextra -Werror pad/dual/tests/test_policy.c -o /tmp/pad-policy
+          /tmp/pad-policy
+          python3 pad/dual/tests/test_package.py
+          python3 pad/dual/tests/test_integration.py
+      - if: matrix.mode == 'left' || matrix.mode == 'dongle'
+        run: python3 esb/prepare.py manifest ${{ matrix.mode }}
+      - run: west init -l config && west update --narrow && west zephyr-export
+      - name: Install Velvet hooks
+        run: |
+          python3 scripts/patch_behavior_names.py dependencies
+          python3 velvet/dual/tests/test_integration.py dependencies/zmk/app
+          python3 velvet/dual/patch_zmk.py dependencies/zmk/app
+          if [ "${{ matrix.mode }}" = "host" ]; then
+            python3 scripts/test_stale_split_addresses.py
+            python3 scripts/patch_stale_split_addresses.py dependencies/zmk/app --velvet-host
+          fi
+          python3 velvet/dual/prepare_build.py ${{ matrix.mode }}
+      - if: matrix.mode == 'host' && inputs.host_trace
+        run: echo CONFIG_VELVET_HOST_TRACE=y >> velvet/dual/host.conf
+      - if: matrix.mode == 'host'
+        name: Keep a full USB buffer from freezing the standalone host
+        run: |
+          python3 velvet/dual/tests/test_host_freeze.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
+          python3 scripts/patch_nano_wake.py dependencies/zmk/app
+          grep -q VELVET_NANO_WAKE dependencies/zmk/app/src/studio/uart_rpc_transport.c
+      - if: matrix.mode == 'left' || matrix.mode == 'dongle'
+        run: python3 esb/prepare.py install ${{ matrix.mode }}
+      - if: matrix.mode == 'left'
+        name: Test left key delivery against the patched sources
+        run: |
+          mkdir -p /tmp/stub && touch /tmp/stub/timeslot.h
+          for host in 0 1; do
+            cc -std=gnu11 -Wall -Werror -I/tmp/stub -DHOST=$host esb/tests/grant.c -o /tmp/grant && /tmp/grant
+          done
+          cc -std=gnu11 -Wall -Werror -DVELVET_LEFT_DISCOVERY esb/tests/session.c -o /tmp/session && /tmp/session
+          cc -std=gnu11 -Wall -Werror esb/tests/edges.c -o /tmp/edges && /tmp/edges
+          python3 velvet/dual/tests/test_left_recovery.py
+          python3 esb/tests/test_tick.py dependencies/zmk-feature-split-esb/src/timeslot.c
+      - if: inputs.wake_test
+        run: |
+          echo CONFIG_ZMK_SLEEP=y >> velvet/dual/${{ matrix.mode }}.conf
+          echo CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 >> velvet/dual/${{ matrix.mode }}.conf
+      - name: Build selected keyboard image
+        run: west zmk-build --build-yaml velvet/dual/build-selected.yaml -d ./build -q
+      - if: matrix.mode == 'left' || matrix.mode == 'dongle'
+        run: python3 esb/prepare.py verify ${{ matrix.mode }} build/velvet_*/zephyr/.config
+      - if: matrix.mode == 'host' && inputs.host_trace
+        run: grep -qx CONFIG_VELVET_HOST_TRACE=y build/velvet_right_host_internal/zephyr/.config
+      - if: inputs.wake_test
+        run: grep -qx CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 build/*/zephyr/.config
+      - name: Verify roles, stack guard, addresses and collect evidence
+        run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal ${{ !inputs.wake_test && '--idle-only' || '' }}
+      - if: inputs.left_idle_only
+        run: |
+          mkdir -p firmware
+          cp internal/image.uf2 firmware/velvet_left_dongle.uf2
+      - if: inputs.left_idle_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: velvet-left-idle-only
+          path: firmware/velvet_left_dongle.uf2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-velvet-${{ matrix.mode }}-DO-NOT-FLASH
+          path: internal/
+          if-no-files-found: error
+      - name: Collect failed build evidence
+        if: failure()
+        run: |
+          mkdir -p failure-evidence
+          find build -type f \( -name '.config' -o -name '*map' -o -name 'zephyr.dts' \) -exec cp --parents {} failure-evidence/ \;
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-velvet-${{ matrix.mode }}
+          path: failure-evidence/
+          if-no-files-found: ignore
+  selector:
+    if: ${{ !inputs.left_idle_only }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: '12.3.Rel1'
+      - name: Build Pad-derived selectors at nice!nano entry
+        run: |
+          mkdir -p internal
+          arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -fno-builtin -fno-stack-protector -ffunction-sections -fdata-sections -nostdlib -Wall -Wextra -Werror -Wl,--gc-sections -Wl,-Map,internal/selector.map -T velvet/dual/selector.ld velvet/dual/selector.c -o internal/selector.elf
+          arm-none-eabi-objcopy -O binary internal/selector.elf internal/selector.bin
+          arm-none-eabi-gcc -std=c11 -Os -DVELVET_LEFT_DUAL -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -fno-builtin -fno-stack-protector -ffunction-sections -fdata-sections -nostdlib -Wall -Wextra -Werror -Wl,--gc-sections -Wl,-Map,internal/left_selector.map -T velvet/dual/selector.ld velvet/dual/selector.c -o internal/left_selector.elf
+          arm-none-eabi-objcopy -O binary internal/left_selector.elf internal/left_selector.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-velvet-selector-DO-NOT-FLASH
+          path: internal/
+  package:
+    if: ${{ !inputs.left_idle_only }}
+    needs: [keyboard, selector]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: internal-velvet-*
+          path: internal
+      - name: Package complete right and left dual images
+        run: |
+          mkdir -p firmware
+          python3 velvet/dual/package.py internal/internal-velvet-selector-DO-NOT-FLASH/selector.bin internal/internal-velvet-dongle-DO-NOT-FLASH/image.uf2 internal/internal-velvet-host-DO-NOT-FLASH/image.uf2 firmware/velvet_right_dongle.uf2
+          python3 velvet/dual/package.py --left internal/internal-velvet-selector-DO-NOT-FLASH/left_selector.bin internal/internal-velvet-left-DO-NOT-FLASH/image.uf2 internal/internal-velvet-left_ble-DO-NOT-FLASH/image.uf2 firmware/velvet_left_dongle.uf2
+          cp esb/README.md firmware/ESB.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.wake_test && 'velvet-dual-wake-test' || inputs.host_trace && 'velvet-dual-host-trace' || 'velvet-dual-firmware' }}
+          path: firmware/
+          if-no-files-found: error

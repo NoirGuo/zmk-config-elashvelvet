@@ -1,0 +1,9 @@
+#include "layout.h"
+&flash0 {
+    partitions {
+        velvet_dual_mode: partition@eb000 {
+            label = "velvet-dual-mode";
+            reg = <VELVET_MODE_JOURNAL VELVET_PAGE_SIZE>;
+        };
+    };
+};

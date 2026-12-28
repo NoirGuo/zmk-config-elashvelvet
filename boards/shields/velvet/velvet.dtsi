@@ -33,19 +33,6 @@
         diode-direction = "col2row";
     };
 
-	left_encoder: encoder_left {
-		compatible = "alps,ec11";
-		label = "LEFT_ENCODER";
-		resolution = <4>;
-        steps = <40>;
-		status = "disabled";
-	};
-
-    sensors {
-		compatible = "zmk,keymap-sensors";
-		sensors = <&left_encoder>;
-	};
-
 };
 
 
@@ -95,4 +82,11 @@ nice_view_spi: &spi0 {
     pinctrl-0 = <&pwm0_default>;
     pinctrl-1 = <&pwm0_sleep>;
     pinctrl-names = "default", "sleep";
+};
+
+// ZMK 4.1: NFC pins as GPIO moved from CONFIG_NFCT_PINS_AS_GPIOS=y to devicetree.
+// Required when routing the nRF52840 NFC pins (P0.09/P0.10) to other uses
+// such as SPI for the OLED (nice_view) on this firmware.
+&uicr {
+    nfct-pins-as-gpios;
 };

@@ -1,0 +1,29 @@
+/ {
+    esb_link {
+        compatible = "zmk,split-esb";
+        base-address = [4D B6 73 DA];
+        hop-channels = [4A 4B 4C 4D 4E 4F 50 51 52 53];
+        hop-anchors = [4A 4E 53];
+        hop-min-active = <6>;
+        hop-window-ms = <32>;
+        idle-keepalive-ms = <128>;
+        peripheral-timeout-ms = <700>;
+        peripherals {
+            velvet_esb_left: peripheral_left {
+                pipe = <0>;
+                prefix = <0x39>;
+                reply-queue-depth = <4>;
+            };
+            velvet_esb_dongle: peripheral_right {
+                pipe = <1>;
+                prefix = <0x6D>;
+                reply-queue-depth = <4>;
+            };
+            velvet_esb_pad: peripheral_pad {
+                pipe = <2>;
+                prefix = <0xD3>;
+                reply-queue-depth = <2>;
+            };
+        };
+    };
+};
